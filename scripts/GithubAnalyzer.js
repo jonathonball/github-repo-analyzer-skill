@@ -2,7 +2,7 @@ class GitHubAnalyzer {
   static CONFIG = {
     ERROR_PREFIX: "[GITHUB_ANALYZER_ERROR]: ",
     MAX_FILE_BYTES: 50 * 1024,  // 50KB
-    REQUEST_TIMEOUT_MS: 5000,   // 5 second timeout
+    REQUEST_TIMEOUT_MS: 10000,   // 5 second timeout
     DEFAULT_BRANCHES: ['main', 'master'],
     API_BASE_URL: 'https://api.github.com',
     RAW_CONTENT_BASE_URL: 'https://raw.githubusercontent.com',
@@ -45,7 +45,7 @@ class GitHubAnalyzer {
     const timeoutId = setTimeout(() => controller.abort(), GitHubAnalyzer.CONFIG.REQUEST_TIMEOUT_MS);
 
     try {
-      const response = await fetch(url, { ...options, signal: controller.signal });
+      const response = await fetch(url, { ...options, signal: controller.signal, headers: { 'User-Agent': 'github-repo-analyzer-skill/1.2.0', ...options.headers } });
       clearTimeout(timeoutId);
       this.checkRateLimit(response);
       return response;
