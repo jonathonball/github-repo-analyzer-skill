@@ -73,6 +73,15 @@ test('GitHubAnalyzer Object-Oriented Test Suite', async (t) => {
     assert.strictEqual(result, 'master branch content');
   });
 
+  await t.test('sanitizePath() should prevent directory traversal', async () => {
+    assert.strictEqual(analyzer.sanitizePath('README.md'), 'README.md');
+    assert.strictEqual(analyzer.sanitizePath('src/main.js'), 'src/main.js');
+    assert.throws(() => analyzer.sanitizePath('../README.md'), /directory traversal not allowed/);
+    assert.throws(() => analyzer.sanitizePath('src/../../../etc/passwd'), /directory traversal not allowed/);
+    assert.throws(() => analyzer.sanitizePath('file//with//double'), /malformed path/);
+    assert.strictEqual(analyzer.sanitizePath('/leading/slash'), 'leading/slash');
+  });
+
   // Cleanup
   t.afterEach(() => {
     global.fetch = undefined;

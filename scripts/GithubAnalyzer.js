@@ -5,13 +5,29 @@ class GitHubAnalyzer {
     this.baseUrl = `https://api.github.com/repos/${this.owner}/${this.repo}`;
   }
 
+  sanitizePath(path) {
+    // Remove leading slashes to prevent absolute path attempts
+    let clean = path.replace(/^\/+/, '');
+    // Disallow directory traversal sequences
+    if (clean.includes('..')) {
+      throw new Error('Invalid file path: directory traversal not allowed');
+    }
+    // Prevent double slashes which could be used for path manipulation
+    if (clean.includes('//')) {
+      throw new Error('Invalid file path: malformed path');
+    }
+    return clean;
+  }
+
   async getFileContent(path) {
+    const sanitizedPath = this.sanitizePath(path);
+    
     // Attempt to fetch from 'main' branch first
-    let response = await fetch(`https://raw.githubusercontent.com/${this.owner}/${this.repo}/main/${path}`);
+    let response = await fetch(`https://raw.githubusercontent.com/${this.owner}/${this.repo}/main/${sanitizedPath}`);
     
     if (!response.ok) {
         // Fallback to 'master' branch if 'main' 404s
-        response = await fetch(`https://raw.githubusercontent.com/${this.owner}/${this.repo}/master/${path}`);
+        response = await fetch(`https://raw.githubusercontent.com/${this.owner}/${this.repo}/master/${sanitizedPath}`);
         if (!response.ok) {
              return `Error: Could not fetch ${path}. Verify the file exists.`;
         }
