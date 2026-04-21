@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { GitHubAnalyzer } = require('../scripts/GithubAnalyzer.js');
 
-test('GitHubAnalyzer Object-Oriented Test Suite', async (t) => {
+test('GitHubAnalyzer Test Suite', async (t) => {
 
   // Setup a clean instance for each test
   const analyzer = new GitHubAnalyzer('test-owner', 'test-repo');
@@ -64,6 +64,12 @@ test('GitHubAnalyzer Object-Oriented Test Suite', async (t) => {
     let fetchCount = 0;
     global.fetch = async (url) => {
       fetchCount++;
+      if (url.includes('api.github.com/repos/')) {
+        return {
+          ok: true,
+          json: async () => ({ default_branch: 'master' })
+        };
+      }
       if (url.includes('/main/')) {
         return { ok: false }; // Simulate 404 on main
       }
@@ -77,8 +83,38 @@ test('GitHubAnalyzer Object-Oriented Test Suite', async (t) => {
     };
 
     const result = await analyzer.getFileContent('legacy.txt');
-    assert.strictEqual(fetchCount, 2); // Should have tried main, then master
+    assert.strictEqual(fetchCount, 3); // Should have fetched default branch, tried main, then master
     assert.strictEqual(result, 'master branch content');
+  });
+
+  await t.test('getFileContent() should try default branch if different', async () => {
+    // Create a fresh analyzer instance for this test
+    const freshAnalyzer = new GitHubAnalyzer('test-owner', 'test-repo');
+    
+    let fetchCount = 0;
+    global.fetch = async (url) => {
+      fetchCount++;
+      if (url.includes('api.github.com/repos/')) {
+        return {
+          ok: true,
+          json: async () => ({ default_branch: 'develop' })
+        };
+      }
+      if (url.includes('/main/') || url.includes('/master/')) {
+        return { ok: false }; // Simulate 404 on main and master
+      }
+      if (url.includes('/develop/')) {
+        return {
+          ok: true,
+          headers: { get: () => '100' },
+          text: async () => 'develop branch content'
+        };
+      }
+    };
+
+    const result = await freshAnalyzer.getFileContent('legacy.txt');
+    assert.strictEqual(fetchCount, 4); // API call + main + master + develop
+    assert.strictEqual(result, 'develop branch content');
   });
 
   await t.test('sanitizePath() should prevent directory traversal', async () => {

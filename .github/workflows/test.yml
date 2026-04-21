@@ -12,7 +12,7 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [24.x] # Targeting your specific v24 environment
+        node-version: [24.x]
 
     steps:
     - name: Checkout repository
@@ -23,6 +23,5 @@ jobs:
       with:
         node-version: ${{ matrix.node-version }}
 
-    # Notice the absence of npm install - the beauty of zero dependencies
     - name: Run native Node tests
       run: node --test

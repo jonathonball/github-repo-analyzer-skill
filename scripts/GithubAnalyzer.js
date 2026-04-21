@@ -1,5 +1,13 @@
 class GitHubAnalyzer {
-  static ERROR_PREFIX = "[GITHUB_ANALYZER_ERROR]: ";
+  static CONFIG = {
+    ERROR_PREFIX: "[GITHUB_ANALYZER_ERROR]: ",
+    MAX_FILE_BYTES: 50 * 1024,  // 50KB
+    REQUEST_TIMEOUT_MS: 5000,   // 5 second timeout
+    DEFAULT_BRANCHES: ['main', 'master'],
+    API_BASE_URL: 'https://api.github.com',
+    RAW_CONTENT_BASE_URL: 'https://raw.githubusercontent.com',
+    VALID_NAME_REGEX: /^[a-zA-Z0-9._-]+$/
+  };
 
   constructor(owner, repo) {
     if (!owner || !repo) {
@@ -15,6 +23,7 @@ class GitHubAnalyzer {
     this.owner = encodeURIComponent(owner);
     this.repo = encodeURIComponent(repo);
     this.baseUrl = `https://api.github.com/repos/${this.owner}/${this.repo}`;
+    this.defaultBranch = null;
   }
 
   sanitizePath(path) {
@@ -31,30 +40,91 @@ class GitHubAnalyzer {
     return clean;
   }
 
+  async fetchWithTimeout(url, options = {}) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), GitHubAnalyzer.CONFIG.REQUEST_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timeoutId);
+      this.checkRateLimit(response);
+      return response;
+    } catch (error) {
+      clearTimeout(timeoutId);
+      if (error.name === 'AbortError') {
+        throw new Error('Request timed out after ' + GitHubAnalyzer.CONFIG.REQUEST_TIMEOUT_MS + 'ms');
+      }
+      throw error;
+    }
+  }
+
+  checkRateLimit(response) {
+    if (!response.headers) return;
+    
+    const remaining = response.headers.get('X-RateLimit-Remaining');
+    const reset = response.headers.get('X-RateLimit-Reset');
+
+    if (response.status === 429) {
+      const resetTime = reset ? new Date(parseInt(reset) * 1000).toISOString() : 'unknown time';
+      throw new Error(`GitHub API rate limit exceeded. Reset at ${resetTime}`);
+    }
+
+    if (remaining && parseInt(remaining) < 5) {
+      console.warn(`Warning: Only ${remaining} GitHub API calls remaining`);
+    }
+  }
+
+  async getDefaultBranch() {
+    if (this.defaultBranch) return this.defaultBranch;
+    
+    try {
+      const response = await this.fetchWithTimeout(`${this.baseUrl}`);
+      if (response.ok) {
+        const data = await response.json();
+        this.defaultBranch = data.default_branch;
+        return this.defaultBranch;
+      }
+    } catch (error) {
+      // Silently fall back to main if API call fails
+    }
+    
+    return 'main';
+  }
+
   async getFileContent(path) {
     const sanitizedPath = this.sanitizePath(path);
     
-    // Attempt to fetch from 'main' branch first
-    let response = await fetch(`https://raw.githubusercontent.com/${this.owner}/${this.repo}/main/${sanitizedPath}`);
-    
-    if (!response.ok) {
-        // Fallback to 'master' branch if 'main' 404s
-        response = await fetch(`https://raw.githubusercontent.com/${this.owner}/${this.repo}/master/${sanitizedPath}`);
-        if (!response.ok) {
-             return `${GitHubAnalyzer.ERROR_PREFIX}Could not fetch ${path}. Verify the file exists.`;
+    try {
+      // Get the default branch to try
+      const defaultBranch = await this.getDefaultBranch();
+      const branchesToTry = ['main', 'master'];
+      if (!branchesToTry.includes(defaultBranch)) {
+        branchesToTry.push(defaultBranch);
+      }
+      
+      // Try each branch in order
+      for (const branch of branchesToTry) {
+        try {
+          const response = await this.fetchWithTimeout(`https://raw.githubusercontent.com/${this.owner}/${this.repo}/${branch}/${sanitizedPath}`);
+          if (response.ok) {
+            return await this.processFileResponse(response, path);
+          }
+        } catch (error) {
+          // Continue to next branch
         }
+      }
+      
+      return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Could not fetch ${path}. Verify the file exists.`;
+    } catch (error) {
+      return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Failed to fetch ${path}: ${error.message}`;
     }
-
-    return await this.processFileResponse(response, path);
   }
 
   async processFileResponse(response, path) {
-    // ~50KB is a safe ceiling for a mobile LLM context window
-    const MAX_BYTES = 50000; 
     const contentLength = response.headers.get('content-length');
 
     // Primary Check: Intercept via headers before downloading the body
-    if (contentLength && parseInt(contentLength, 10) > MAX_BYTES) {
+    if (contentLength && parseInt(contentLength, 10) > GitHubAnalyzer.CONFIG.MAX_FILE_BYTES) {
       const sizeKB = Math.round(parseInt(contentLength, 10) / 1024);
       return `${GitHubAnalyzer.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
     }
@@ -62,7 +132,7 @@ class GitHubAnalyzer {
     const content = await response.text();
 
     // Secondary Check: Fallback just in case the server omitted the content-length header
-    if (content.length > MAX_BYTES) {
+    if (content.length > GitHubAnalyzer.CONFIG.MAX_FILE_BYTES) {
       const sizeKB = Math.round(content.length / 1024);
       return `${GitHubAnalyzer.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
     }
@@ -72,13 +142,19 @@ class GitHubAnalyzer {
 
   // Mode 1: The Overview
   async analyzeRoot() {
-    const response = await fetch(`${this.baseUrl}/contents`);
-    if (!response.ok) throw new Error(`Failed to fetch repo root: ${response.statusText}`);
-    
-    const rootItems = await response.json();
-    const files = rootItems.map(item => `- ${item.type}: ${item.path}`).join('\n');
-    
-    return `Repository Root Structure for ${this.owner}/${this.repo}:\n${files}\n\nAsk me to read specific files for more details.`;
+    try {
+      const response = await this.fetchWithTimeout(`${this.baseUrl}/contents`);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch repo root: ${response.status} ${response.statusText}`);
+      }
+      
+      const rootItems = await response.json();
+      const files = rootItems.map(item => `- ${item.type}: ${item.path}`).join('\n');
+      
+      return `Repository Root Structure for ${decodeURIComponent(this.owner)}/${decodeURIComponent(this.repo)}:\n${files}\n\nAsk me to read specific files for more details.`;
+    } catch (error) {
+      throw new Error(`Failed to analyze repository root: ${error.message}`);
+    }
   }
 
   // Mode 2: The Deep Dive
