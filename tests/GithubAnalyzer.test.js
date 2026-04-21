@@ -37,6 +37,14 @@ test('GitHubAnalyzer Object-Oriented Test Suite', async (t) => {
     assert.match(result, /const x = 10;/);
   });
 
+  await t.test('deepDive() should return error messages for failed fetches', async () => {
+    // Mock failed fetch
+    global.fetch = async () => ({ ok: false });
+    
+    const result = await analyzer.deepDive('nonexistent.js');
+    assert.match(result, /\[GITHUB_ANALYZER_ERROR\]: Could not fetch nonexistent\.js/);
+  });
+
   await t.test('processFileResponse() should intercept files over 50KB via headers', async () => {
     // Mock a response with a massive content-length header
     const mockHeaders = { 'content-length': '60000' };

@@ -1,4 +1,6 @@
 class GitHubAnalyzer {
+  static ERROR_PREFIX = "[GITHUB_ANALYZER_ERROR]: ";
+
   constructor(owner, repo) {
     if (!owner || !repo) {
       throw new Error('Owner and repository names are required');
@@ -39,7 +41,7 @@ class GitHubAnalyzer {
         // Fallback to 'master' branch if 'main' 404s
         response = await fetch(`https://raw.githubusercontent.com/${this.owner}/${this.repo}/master/${sanitizedPath}`);
         if (!response.ok) {
-             return `Error: Could not fetch ${path}. Verify the file exists.`;
+             return `${GitHubAnalyzer.ERROR_PREFIX}Could not fetch ${path}. Verify the file exists.`;
         }
     }
 
@@ -54,14 +56,15 @@ class GitHubAnalyzer {
     // Primary Check: Intercept via headers before downloading the body
     if (contentLength && parseInt(contentLength, 10) > MAX_BYTES) {
       const sizeKB = Math.round(parseInt(contentLength, 10) / 1024);
-      return `I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
+      return `${GitHubAnalyzer.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
     }
 
     const content = await response.text();
 
     // Secondary Check: Fallback just in case the server omitted the content-length header
     if (content.length > MAX_BYTES) {
-      return `I apologize, but \`${path}\` is too large to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
+      const sizeKB = Math.round(content.length / 1024);
+      return `${GitHubAnalyzer.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
     }
 
     return content;
@@ -83,7 +86,7 @@ class GitHubAnalyzer {
     const content = await this.getFileContent(filePath);
     
     // If the file was too large or failed to load, pass the error string back
-    if (content.startsWith("I apologize") || content.startsWith("Error")) {
+    if (content.startsWith(GitHubAnalyzer.ERROR_PREFIX)) {
         return content;
     }
     
@@ -96,7 +99,7 @@ async function runSkill(params) {
   const { owner, repo, target_file } = params;
   
   if (!owner || !repo) {
-    return "Error: Missing owner or repository name.";
+    return `${GitHubAnalyzer.ERROR_PREFIX}Missing owner or repository name.`;
   }
 
   const analyzer = new GitHubAnalyzer(owner, repo);
@@ -109,7 +112,7 @@ async function runSkill(params) {
           return await analyzer.analyzeRoot();
       }
   } catch (error) {
-      return `Analysis failed: ${error.message}`;
+      return `${GitHubAnalyzer.ERROR_PREFIX}Analysis failed: ${error.message}`;
   }
 }
 
