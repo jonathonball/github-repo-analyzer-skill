@@ -9,11 +9,19 @@ test('GitHubAnalyzer Test Suite', async (t) => {
 
   // Utility to mock the global fetch API
   const mockFetch = (mockResponse, ok = true, headers = {}) => {
+    const encoded = new TextEncoder().encode(typeof mockResponse === 'string' ? mockResponse : JSON.stringify(mockResponse));
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoded);
+        controller.close();
+      }
+    });
     global.fetch = async () => ({
       ok,
       headers: { get: (key) => headers[key] || null },
       json: async () => mockResponse,
-      text: async () => mockResponse,
+      text: async () => typeof mockResponse === 'string' ? mockResponse : JSON.stringify(mockResponse),
+      body: stream,
     });
   };
 
@@ -74,10 +82,18 @@ test('GitHubAnalyzer Test Suite', async (t) => {
         return { ok: false }; // Simulate 404 on main
       }
       if (url.includes('/master/')) {
+        const encoded = new TextEncoder().encode('master branch content');
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoded);
+            controller.close();
+          }
+        });
         return {
           ok: true,
           headers: { get: () => '100' },
-          text: async () => 'master branch content'
+          text: async () => 'master branch content',
+          body: stream
         };
       }
     };
@@ -104,10 +120,18 @@ test('GitHubAnalyzer Test Suite', async (t) => {
         return { ok: false }; // Simulate 404 on main and master
       }
       if (url.includes('/develop/')) {
+        const encoded = new TextEncoder().encode('develop branch content');
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoded);
+            controller.close();
+          }
+        });
         return {
           ok: true,
           headers: { get: () => '100' },
-          text: async () => 'develop branch content'
+          text: async () => 'develop branch content',
+          body: stream
         };
       }
     };
@@ -128,20 +152,25 @@ test('GitHubAnalyzer Test Suite', async (t) => {
 
   await t.test('constructor should validate and encode owner/repo', async () => {
     // Valid names
-    const validAnalyzer = new GitHubAnalyzer('user.name', 'repo_name');
-    assert.strictEqual(validAnalyzer.owner, 'user.name');
-    assert.strictEqual(validAnalyzer.repo, 'repo_name');
+    const validAnalyzer = new GitHubAnalyzer('user123', 'repo-name');
+    assert.strictEqual(validAnalyzer.owner, 'user123');
+    assert.strictEqual(validAnalyzer.repo, 'repo-name');
     
     // Invalid names
     assert.throws(() => new GitHubAnalyzer('', 'repo'), /required/);
     assert.throws(() => new GitHubAnalyzer('user', ''), /required/);
     assert.throws(() => new GitHubAnalyzer('user@domain', 'repo'), /format/);
     assert.throws(() => new GitHubAnalyzer('user', 'repo/with/slash'), /format/);
+    assert.throws(() => new GitHubAnalyzer('user.name', 'repo'), /format/);
+    assert.throws(() => new GitHubAnalyzer('user_name', 'repo'), /format/);
+    assert.throws(() => new GitHubAnalyzer('user--name', 'repo'), /format/);
+    assert.throws(() => new GitHubAnalyzer('-user', 'repo'), /format/);
+    assert.throws(() => new GitHubAnalyzer('user-', 'repo'), /format/);
     
     // Encoding
-    const encodedAnalyzer = new GitHubAnalyzer('user.name', 'repo-name');
-    assert.strictEqual(encodedAnalyzer.owner, 'user.name'); // no encoding needed
-    assert.strictEqual(encodedAnalyzer.repo, 'repo-name');
+    const encodedAnalyzer = new GitHubAnalyzer('user123', 'repo456');
+    assert.strictEqual(encodedAnalyzer.owner, 'user123'); // no encoding needed
+    assert.strictEqual(encodedAnalyzer.repo, 'repo456');
   });
 
   // Cleanup

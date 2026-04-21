@@ -6,7 +6,7 @@ class GitHubAnalyzer {
     DEFAULT_BRANCHES: ['main', 'master'],
     API_BASE_URL: 'https://api.github.com',
     RAW_CONTENT_BASE_URL: 'https://raw.githubusercontent.com',
-    VALID_NAME_REGEX: /^[a-zA-Z0-9._-]+$/
+    VALID_NAME_REGEX: /^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$/
   };
 
   constructor(owner, repo) {
@@ -129,14 +129,36 @@ class GitHubAnalyzer {
       return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
     }
 
-    const content = await response.text();
+    // Stream the response body to limit memory usage and enforce size limits
+    const reader = response.body.getReader();
+    let buffer = new Uint8Array(0);
+    let totalSize = 0;
 
-    // Secondary Check: Fallback just in case the server omitted the content-length header
-    if (content.length > GitHubAnalyzer.CONFIG.MAX_FILE_BYTES) {
-      const sizeKB = Math.round(content.length / 1024);
-      return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        // Grow the buffer
+        const newBuffer = new Uint8Array(buffer.length + value.length);
+        newBuffer.set(buffer);
+        newBuffer.set(value, buffer.length);
+        buffer = newBuffer;
+        totalSize = buffer.length;
+
+        // Check size limit during streaming
+        if (totalSize > GitHubAnalyzer.CONFIG.MAX_FILE_BYTES) {
+          await reader.cancel(); // Abort the stream to save bandwidth
+          const sizeKB = Math.round(totalSize / 1024);
+          return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
+        }
+      }
+    } finally {
+      reader.releaseLock(); // Ensure the reader is released
     }
 
+    // Decode the buffer to a string
+    const content = new TextDecoder('utf-8').decode(buffer);
     return content;
   }
 
