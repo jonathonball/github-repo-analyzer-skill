@@ -15,7 +15,7 @@ class GitHubAnalyzer {
     }
     
     // Validate format: GitHub allows alphanumeric, hyphens, underscores, periods
-    const validName = /^[a-zA-Z0-9._-]+$/;
+    const validName = GitHubAnalyzer.CONFIG.VALID_NAME_REGEX;
     if (!validName.test(owner) || !validName.test(repo)) {
       throw new Error('Invalid owner or repository name format');
     }
@@ -126,7 +126,7 @@ class GitHubAnalyzer {
     // Primary Check: Intercept via headers before downloading the body
     if (contentLength && parseInt(contentLength, 10) > GitHubAnalyzer.CONFIG.MAX_FILE_BYTES) {
       const sizeKB = Math.round(parseInt(contentLength, 10) / 1024);
-      return `${GitHubAnalyzer.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
+      return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
     }
 
     const content = await response.text();
@@ -134,7 +134,7 @@ class GitHubAnalyzer {
     // Secondary Check: Fallback just in case the server omitted the content-length header
     if (content.length > GitHubAnalyzer.CONFIG.MAX_FILE_BYTES) {
       const sizeKB = Math.round(content.length / 1024);
-      return `${GitHubAnalyzer.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
+      return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}File too large: I apologize, but \`${path}\` is too large (${sizeKB}KB) to safely analyze on a mobile device. I have discarded the file to preserve memory and context limits.`;
     }
 
     return content;
@@ -162,7 +162,7 @@ class GitHubAnalyzer {
     const content = await this.getFileContent(filePath);
     
     // If the file was too large or failed to load, pass the error string back
-    if (content.startsWith(GitHubAnalyzer.ERROR_PREFIX)) {
+    if (content.startsWith(GitHubAnalyzer.CONFIG.ERROR_PREFIX)) {
         return content;
     }
     
@@ -175,7 +175,7 @@ async function runSkill(params) {
   const { owner, repo, target_file } = params;
   
   if (!owner || !repo) {
-    return `${GitHubAnalyzer.ERROR_PREFIX}Missing owner or repository name.`;
+    return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Missing owner or repository name.`;
   }
 
   const analyzer = new GitHubAnalyzer(owner, repo);
@@ -188,7 +188,7 @@ async function runSkill(params) {
           return await analyzer.analyzeRoot();
       }
   } catch (error) {
-      return `${GitHubAnalyzer.ERROR_PREFIX}Analysis failed: ${error.message}`;
+      return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Analysis failed: ${error.message}`;
   }
 }
 
