@@ -1,0 +1,80 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { GitHubAnalyzer } = require('../scripts/GithubAnalyzer.js');
+
+test('GitHubAnalyzer Object-Oriented Test Suite', async (t) => {
+
+  // Setup a clean instance for each test
+  const analyzer = new GitHubAnalyzer('test-owner', 'test-repo');
+
+  // Utility to mock the global fetch API
+  const mockFetch = (mockResponse, ok = true, headers = {}) => {
+    global.fetch = async () => ({
+      ok,
+      headers: { get: (key) => headers[key] || null },
+      json: async () => mockResponse,
+      text: async () => mockResponse,
+    });
+  };
+
+  await t.test('analyzeRoot() should return formatted tree', async () => {
+    mockFetch([
+      { type: 'file', path: 'README.md' },
+      { type: 'dir', path: 'src' }
+    ]);
+
+    const result = await analyzer.analyzeRoot();
+    assert.match(result, /Repository Root Structure/);
+    assert.match(result, /- file: README.md/);
+    assert.match(result, /- dir: src/);
+  });
+
+  await t.test('deepDive() should return truncated file contents', async () => {
+    mockFetch('const x = 10;'); // 15 bytes
+
+    const result = await analyzer.deepDive('main.js');
+    assert.match(result, /--- Contents of main.js ---/);
+    assert.match(result, /const x = 10;/);
+  });
+
+  await t.test('processFileResponse() should intercept files over 50KB via headers', async () => {
+    // Mock a response with a massive content-length header
+    const mockHeaders = { 'content-length': '60000' };
+    const response = {
+      ok: true,
+      headers: { get: (key) => mockHeaders[key] || null },
+      text: async () => 'massive file content' 
+    };
+
+    const result = await analyzer.processFileResponse(response, 'huge-file.json');
+    assert.match(result, /I apologize/);
+    assert.match(result, /too large \(59KB\)/);
+    assert.match(result, /discarded/);
+  });
+
+  await t.test('getFileContent() should fallback to master if main 404s', async () => {
+    let fetchCount = 0;
+    global.fetch = async (url) => {
+      fetchCount++;
+      if (url.includes('/main/')) {
+        return { ok: false }; // Simulate 404 on main
+      }
+      if (url.includes('/master/')) {
+        return {
+          ok: true,
+          headers: { get: () => '100' },
+          text: async () => 'master branch content'
+        };
+      }
+    };
+
+    const result = await analyzer.getFileContent('legacy.txt');
+    assert.strictEqual(fetchCount, 2); // Should have tried main, then master
+    assert.strictEqual(result, 'master branch content');
+  });
+
+  // Cleanup
+  t.afterEach(() => {
+    global.fetch = undefined;
+  });
+});
