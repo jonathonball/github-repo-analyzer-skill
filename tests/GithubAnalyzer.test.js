@@ -173,6 +173,34 @@ test('GitHubAnalyzer Test Suite', async (t) => {
     assert.strictEqual(encodedAnalyzer.repo, 'repo456');
   });
 
+  await t.test('processFileResponse() should reject large files without content-length header', async () => {
+    const largeContent = 'x'.repeat(60000); // 60KB
+    const encoded = new TextEncoder().encode(largeContent);
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoded);
+        controller.close();
+      }
+    });
+    const response = {
+      ok: true,
+      headers: { get: () => null }, // no content-length
+      body: stream
+    };
+    const result = await analyzer.processFileResponse(response, 'large-file.txt');
+    assert.match(result, /too large/);
+  });
+
+  await t.test('fetchWithTimeout() should throw on timeout', async () => {
+    global.fetch = async () => { throw { name: 'AbortError' }; };
+    await assert.rejects(async () => await analyzer.fetchWithTimeout('http://example.com'), /timed out/);
+  });
+
+  await t.test('checkRateLimit() should throw on 429 status', async () => {
+    const mockResponse = { status: 429, headers: { get: () => '0' } };
+    assert.throws(() => analyzer.checkRateLimit(mockResponse), /rate limit exceeded/);
+  });
+
   // Cleanup
   t.afterEach(() => {
     global.fetch = undefined;

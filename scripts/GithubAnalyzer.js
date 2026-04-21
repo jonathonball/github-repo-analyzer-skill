@@ -3,7 +3,7 @@ class GitHubAnalyzer {
     ERROR_PREFIX: "[GITHUB_ANALYZER_ERROR]: ",
     MAX_FILE_BYTES: 50 * 1024,  // 50KB
     REQUEST_TIMEOUT_MS: 10000,   // 5 second timeout
-    DEFAULT_BRANCHES: ['main', 'master'],
+    DEFAULT_BRANCHES: ['main', 'master', 'develop'],
     API_BASE_URL: 'https://api.github.com',
     RAW_CONTENT_BASE_URL: 'https://raw.githubusercontent.com',
     VALID_NAME_REGEX: /^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$/
@@ -11,13 +11,13 @@ class GitHubAnalyzer {
 
   constructor(owner, repo) {
     if (!owner || !repo) {
-      throw new Error('Owner and repository names are required');
+      throw new Error(`${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Owner and repository names are required`);
     }
     
     // Validate format: GitHub allows alphanumeric, hyphens, underscores, periods
     const validName = GitHubAnalyzer.CONFIG.VALID_NAME_REGEX;
     if (!validName.test(owner) || !validName.test(repo)) {
-      throw new Error('Invalid owner or repository name format');
+      throw new Error(`${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Invalid owner or repository name format`);
     }
     
     this.owner = encodeURIComponent(owner);
@@ -31,11 +31,11 @@ class GitHubAnalyzer {
     let clean = path.replace(/^\/+/, '');
     // Disallow directory traversal sequences
     if (clean.includes('..')) {
-      throw new Error('Invalid file path: directory traversal not allowed');
+      throw new Error(`${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Invalid file path: directory traversal not allowed`);
     }
     // Prevent double slashes which could be used for path manipulation
     if (clean.includes('//')) {
-      throw new Error('Invalid file path: malformed path');
+      throw new Error(`${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Invalid file path: malformed path`);
     }
     return clean;
   }
@@ -52,7 +52,7 @@ class GitHubAnalyzer {
     } catch (error) {
       clearTimeout(timeoutId);
       if (error.name === 'AbortError') {
-        throw new Error('Request timed out after ' + GitHubAnalyzer.CONFIG.REQUEST_TIMEOUT_MS + 'ms');
+        throw new Error(`${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Request timed out after ${GitHubAnalyzer.CONFIG.REQUEST_TIMEOUT_MS}ms`);
       }
       throw error;
     }
@@ -66,7 +66,7 @@ class GitHubAnalyzer {
 
     if (response.status === 429) {
       const resetTime = reset ? new Date(parseInt(reset) * 1000).toISOString() : 'unknown time';
-      throw new Error(`GitHub API rate limit exceeded. Reset at ${resetTime}`);
+      throw new Error(`${GitHubAnalyzer.CONFIG.ERROR_PREFIX}GitHub API rate limit exceeded. Reset at ${resetTime}`);
     }
 
     if (remaining && parseInt(remaining) < 5) {
@@ -85,7 +85,7 @@ class GitHubAnalyzer {
         return this.defaultBranch;
       }
     } catch (error) {
-      // Silently fall back to main if API call fails
+      console.warn('Failed to fetch default branch from GitHub API, falling back to "main"');
     }
     
     return 'main';
@@ -97,8 +97,8 @@ class GitHubAnalyzer {
     try {
       // Get the default branch to try
       const defaultBranch = await this.getDefaultBranch();
-      const branchesToTry = ['main', 'master'];
-      if (!branchesToTry.includes(defaultBranch)) {
+      const branchesToTry = [...GitHubAnalyzer.CONFIG.DEFAULT_BRANCHES];
+      if (defaultBranch && !branchesToTry.includes(defaultBranch)) {
         branchesToTry.push(defaultBranch);
       }
       
@@ -167,7 +167,7 @@ class GitHubAnalyzer {
     try {
       const response = await this.fetchWithTimeout(`${this.baseUrl}/contents`);
       if (!response.ok) {
-        throw new Error(`Failed to fetch repo root: ${response.status} ${response.statusText}`);
+        throw new Error(`${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Failed to fetch repo root: ${response.status} ${response.statusText}`);
       }
       
       const rootItems = await response.json();
@@ -175,7 +175,7 @@ class GitHubAnalyzer {
       
       return `Repository Root Structure for ${decodeURIComponent(this.owner)}/${decodeURIComponent(this.repo)}:\n${files}\n\nAsk me to read specific files for more details.`;
     } catch (error) {
-      throw new Error(`Failed to analyze repository root: ${error.message}`);
+      throw new Error(`${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Failed to analyze repository root: ${error.message}`);
     }
   }
 
@@ -210,7 +210,12 @@ async function runSkill(params) {
           return await analyzer.analyzeRoot();
       }
   } catch (error) {
-      return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Analysis failed: ${error.message}`;
+    const msg = error.message;
+    if (msg.startsWith(GitHubAnalyzer.CONFIG.ERROR_PREFIX)) {
+      return msg;
+    } else {
+      return `${GitHubAnalyzer.CONFIG.ERROR_PREFIX}Analysis failed: ${msg}`;
+    }
   }
 }
 
