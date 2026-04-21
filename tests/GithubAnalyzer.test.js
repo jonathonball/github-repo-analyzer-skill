@@ -82,6 +82,24 @@ test('GitHubAnalyzer Object-Oriented Test Suite', async (t) => {
     assert.strictEqual(analyzer.sanitizePath('/leading/slash'), 'leading/slash');
   });
 
+  await t.test('constructor should validate and encode owner/repo', async () => {
+    // Valid names
+    const validAnalyzer = new GitHubAnalyzer('user.name', 'repo_name');
+    assert.strictEqual(validAnalyzer.owner, 'user.name');
+    assert.strictEqual(validAnalyzer.repo, 'repo_name');
+    
+    // Invalid names
+    assert.throws(() => new GitHubAnalyzer('', 'repo'), /required/);
+    assert.throws(() => new GitHubAnalyzer('user', ''), /required/);
+    assert.throws(() => new GitHubAnalyzer('user@domain', 'repo'), /format/);
+    assert.throws(() => new GitHubAnalyzer('user', 'repo/with/slash'), /format/);
+    
+    // Encoding
+    const encodedAnalyzer = new GitHubAnalyzer('user.name', 'repo-name');
+    assert.strictEqual(encodedAnalyzer.owner, 'user.name'); // no encoding needed
+    assert.strictEqual(encodedAnalyzer.repo, 'repo-name');
+  });
+
   // Cleanup
   t.afterEach(() => {
     global.fetch = undefined;

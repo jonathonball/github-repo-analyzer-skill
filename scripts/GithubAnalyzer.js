@@ -1,7 +1,17 @@
 class GitHubAnalyzer {
   constructor(owner, repo) {
-    this.owner = owner;
-    this.repo = repo;
+    if (!owner || !repo) {
+      throw new Error('Owner and repository names are required');
+    }
+    
+    // Validate format: GitHub allows alphanumeric, hyphens, underscores, periods
+    const validName = /^[a-zA-Z0-9._-]+$/;
+    if (!validName.test(owner) || !validName.test(repo)) {
+      throw new Error('Invalid owner or repository name format');
+    }
+    
+    this.owner = encodeURIComponent(owner);
+    this.repo = encodeURIComponent(repo);
     this.baseUrl = `https://api.github.com/repos/${this.owner}/${this.repo}`;
   }
 
